@@ -79,7 +79,7 @@ def scan_workbuddy(root_dir: Path) -> WorkBuddyScanResult:
 
     for db_path in result.db_files:
         try:
-            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
             tables = [
                 r[0]
                 for r in conn.execute(
