@@ -67,7 +67,16 @@ def create_backup(app: str, source_dir: Path, backup_root: Path) -> BackupRecord
     data_dst = backup_dir / "data"
     backup_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copytree(source_dir, data_dst, dirs_exist_ok=True)
+    ignore_fn = shutil.ignore_patterns(
+        "connectors-marketplace-sources",
+        "node_modules",
+        "Cache",
+        "cache",
+        "Code Cache",
+        "GPUCache",
+        "logs",
+    )
+    shutil.copytree(source_dir, data_dst, dirs_exist_ok=True, ignore=ignore_fn)
 
     manifest = {
         "backup_id": backup_id,

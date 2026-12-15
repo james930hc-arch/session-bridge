@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
@@ -12,6 +13,19 @@ from typing import Dict, List, Optional, Tuple
 
 USER_ID_COLUMNS = ("user_id", "userId", "uid")
 DB_EXTENSIONS = (".db", ".sqlite", ".sqlite3")
+SKIP_DIR_NAMES = {
+    "connectors-marketplace-sources",
+    "node_modules",
+    ".git",
+    "cache",
+    "caches",
+    "code cache",
+    "gpucache",
+    "logs",
+    "tmp",
+    "temp",
+    "backups",
+}
 
 
 @dataclass
@@ -67,12 +81,16 @@ def scan_workbuddy(root_dir: Path) -> WorkBuddyScanResult:
     if not root_dir.exists():
         return result
 
-    # 1. 扫描 SQLite 数据库
-    for p in root_dir.rglob("*"):
-        if p.is_file() and p.suffix.lower() in DB_EXTENSIONS:
-            result.db_files.append(p)
-        elif p.is_file() and p.suffix.lower() == ".jsonl":
-            result.jsonl_files.append(p)
+    # 1. 安全遍历目录（跳过插件市场/缓存等超长路径目录，避免 Windows MAX_PATH 报错）
+    for dirpath, dirnames, filenames in os.walk(root_dir, onerror=lambda _e: None):
+        dirnames[:] = [d for d in dirnames if d.lower() not in SKIP_DIR_NAMES]
+        base_p = Path(dirpath)
+        for fname in filenames:
+            low = fname.lower()
+            if low.endswith(DB_EXTENSIONS):
+                result.db_files.append(base_p / fname)
+            elif low.endswith(".jsonl"):
+                result.jsonl_files.append(base_p / fname)
 
     latest_uid: Optional[str] = None
     latest_mtime = -1.0
