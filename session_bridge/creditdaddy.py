@@ -15,6 +15,7 @@ class CreditDaddyAccount:
     provider: str
     account_id: str
     label: str
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -88,7 +89,7 @@ def _extract_account_from_dict(item: dict[str, Any], default_provider: str = "un
     )
     if not uid and label == "未命名账号":
         return None
-    return CreditDaddyAccount(provider=provider, account_id=uid or "-", label=label)
+    return CreditDaddyAccount(provider=provider, account_id=uid or "-", label=label, raw=dict(item))
 
 
 def scan_creditdaddy(custom_dir: str | None = None) -> CreditDaddyScanResult:

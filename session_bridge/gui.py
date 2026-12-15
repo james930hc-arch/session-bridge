@@ -19,9 +19,10 @@ from .cli import (
     cmd_merge_workbuddy,
     cmd_trae_handoff,
 )
-from .creditdaddy import scan_creditdaddy
+from .creditdaddy import CreditDaddyAccount, scan_creditdaddy
 from .paths import default_backup_root
 from .safety import list_backups, restore_backup
+from .switcher import switch_and_merge_account
 from .updater import check_for_updates, download_and_apply_windows_update
 
 
@@ -47,6 +48,7 @@ class SessionBridgeApp(tk.Tk):
         self.loomy_dir_var = tk.StringVar(value="")
         self.cd_dir_var = tk.StringVar(value="")
         self.project_dir_var = tk.StringVar(value=str(Path.cwd()))
+        self._cd_accounts: list[CreditDaddyAccount] = []
         self._busy = False
 
         self._build_ui()
@@ -133,17 +135,24 @@ class SessionBridgeApp(tk.Tk):
             command=self._on_trae_handoff,
         ).pack(side=tk.LEFT)
 
-        # Tab 4: CreditDaddy 账号扫描
+        # Tab 4: 一键切号 + 合并（联动 CreditDaddy）
         tab_cd = ttk.Frame(notebook, padding=12)
-        notebook.add(tab_cd, text="  CreditDaddy 账号扫描  ")
+        notebook.add(tab_cd, text="  一键切号 (CreditDaddy)  ")
         self._build_dir_row(tab_cd, "CreditDaddy 目录（留空自动探测）：", self.cd_dir_var)
         btn_cd_row = ttk.Frame(tab_cd)
-        btn_cd_row.pack(fill=tk.X, pady=(10, 0))
+        btn_cd_row.pack(fill=tk.X, pady=(8, 6))
         ttk.Button(
             btn_cd_row,
-            text="扫描本地已保存账号（只读脱敏）",
+            text="1. 扫描本地已保存账号",
             command=self._on_scan_creditdaddy,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(
+            btn_cd_row,
+            text="2. 切换到选中账号 + 自动合并会话",
+            command=self._on_switch_selected_account,
         ).pack(side=tk.LEFT)
+        self.cd_listbox = tk.Listbox(tab_cd, height=5, font=("Consolas", 9))
+        self.cd_listbox.pack(fill=tk.X)
 
         # Tab 5: 备份与回滚
         tab_rb = ttk.Frame(notebook, padding=12)
@@ -310,13 +319,42 @@ class SessionBridgeApp(tk.Tk):
         def _task() -> int:
             res = scan_creditdaddy(custom)
             print(res.message)
+            self._cd_accounts = list(res.accounts)
+
+            def _refresh_list() -> None:
+                self.cd_listbox.delete(0, tk.END)
+                for idx, acc in enumerate(self._cd_accounts, 1):
+                    self.cd_listbox.insert(
+                        tk.END, f"{idx}. [{acc.provider}] {acc.label}  (UID: {acc.account_id})"
+                    )
+
+            self.after(0, _refresh_list)
             if res.accounts:
-                print("\n已扫描到的账号列表（已脱敏，不含任何 Token）：")
+                print("\n已扫描到的账号列表（在上方列表中点选后，点「切换到选中账号 + 自动合并会话」）：")
                 for idx, acc in enumerate(res.accounts, 1):
                     print(f"  {idx}. [{acc.provider}] {acc.label}  (UID: {acc.account_id})")
             return 0
 
         self._run_bg("扫描 CreditDaddy 本地账号", _task)
+
+    def _on_switch_selected_account(self) -> None:
+        sel = self.cd_listbox.curselection()
+        if not sel or sel[0] >= len(self._cd_accounts):
+            messagebox.showwarning("提示", "请先点击「1. 扫描本地已保存账号」，并在列表中选中要切换的账号。")
+            return
+        account = self._cd_accounts[sel[0]]
+        dry = self.dry_run_var.get()
+        wb_dir = self.wb_dir_var.get().strip() or None
+        lm_dir = self.loomy_dir_var.get().strip() or None
+        self._run_bg(
+            f"切号并合并: [{account.provider}] {account.label}" + (" (预览)" if dry else ""),
+            lambda: switch_and_merge_account(
+                account,
+                dry_run=dry,
+                custom_wb_dir=wb_dir,
+                custom_loomy_dir=lm_dir,
+            ),
+        )
 
     def _on_check_update(self) -> None:
         def _worker() -> None:
