@@ -94,9 +94,16 @@ def download_and_apply_windows_update(download_url: str) -> Path:
     bat_path = Path(tempfile.gettempdir()) / "session_bridge_self_update.bat"
     bat_content = (
         "@echo off\r\n"
-        "timeout /t 2 /nobreak >nul\r\n"
-        f'move /y "{new_exe}" "{current_exe}" >nul\r\n'
-        f'start "" "{current_exe}"\r\n'
+        "setlocal\r\n"
+        "set /a tries=0\r\n"
+        ":retry\r\n"
+        "ping 127.0.0.1 -n 2 >nul\r\n"
+        f'move /y "{new_exe}" "{current_exe}" >nul 2>&1\r\n'
+        "if errorlevel 1 (\r\n"
+        "  set /a tries+=1\r\n"
+        "  if %tries% lss 15 goto retry\r\n"
+        ")\r\n"
+        f'start "" /D "{current_exe.parent}" "{current_exe}"\r\n'
         'del "%~f0"\r\n'
     )
     bat_path.write_text(bat_content, encoding="utf-8")
