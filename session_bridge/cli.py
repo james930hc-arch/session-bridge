@@ -72,7 +72,7 @@ def cmd_merge_workbuddy(
         print(f"  {idx}. {uid}  [数据库记录: {scan.uid_counts[uid]} 条]{tag}")
 
     chosen_uid = target_uid or scan.recommended_target_uid
-    if not target_uid and sys.stdin.isatty():
+    if not target_uid and sys.stdin is not None and sys.stdin.isatty():
         raw = input(f"\n请输入要合并到的目标账号 UID（直接回车默认选 {chosen_uid}）: ").strip()
         if raw.isdigit() and 1 <= int(raw) <= len(uids):
             chosen_uid = uids[int(raw) - 1]
@@ -174,7 +174,7 @@ def cmd_merge_loomy(
         print(f"  {idx}. {uid}  [数据库记录: {scan.uid_counts[uid]} 条]{tag}")
 
     chosen_uid = target_uid or scan.current_userid
-    if not target_uid and sys.stdin.isatty():
+    if not target_uid and sys.stdin is not None and sys.stdin.isatty():
         raw = input(f"\n请输入要合并到的目标账号 userid（直接回车默认选 {chosen_uid}）: ").strip()
         if raw.isdigit() and 1 <= int(raw) <= len(uids):
             chosen_uid = uids[int(raw) - 1]
@@ -239,7 +239,7 @@ def cmd_rollback(backup_id: Optional[str] = None, backup_root: Optional[Path] = 
             if rec.backup_id == backup_id:
                 chosen = rec
                 break
-    elif sys.stdin.isatty():
+    elif sys.stdin is not None and sys.stdin.isatty():
         raw = input("\n请输入要回滚的编号（回车取消）: ").strip()
         if raw.isdigit() and 1 <= int(raw) <= len(records):
             chosen = records[int(raw) - 1]

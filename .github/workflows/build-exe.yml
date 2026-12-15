@@ -30,7 +30,7 @@ jobs:
         run: python -m pip install --upgrade pip pyinstaller
 
       - name: Build SessionBridge.exe
-        run: pyinstaller --onefile --console --name SessionBridge main.py
+        run: pyinstaller --onefile --windowed --name SessionBridge main.py
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
