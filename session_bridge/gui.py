@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import sys
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Callable
@@ -17,8 +19,10 @@ from .cli import (
     cmd_merge_workbuddy,
     cmd_trae_handoff,
 )
+from .creditdaddy import scan_creditdaddy
 from .paths import default_backup_root
 from .safety import list_backups, restore_backup
+from .updater import check_for_updates, download_and_apply_windows_update
 
 
 class _TextRedirector(io.TextIOBase):
@@ -41,6 +45,7 @@ class SessionBridgeApp(tk.Tk):
         self.dry_run_var = tk.BooleanVar(value=False)
         self.wb_dir_var = tk.StringVar(value="")
         self.loomy_dir_var = tk.StringVar(value="")
+        self.cd_dir_var = tk.StringVar(value="")
         self.project_dir_var = tk.StringVar(value=str(Path.cwd()))
         self._busy = False
 
@@ -56,11 +61,18 @@ class SessionBridgeApp(tk.Tk):
         # 顶部标题栏
         header = ttk.Frame(self, padding=(14, 12, 14, 6))
         header.pack(fill=tk.X)
+        title_row = ttk.Frame(header)
+        title_row.pack(fill=tk.X)
         ttk.Label(
-            header,
+            title_row,
             text=f"SessionBridge v{__version__} — 多账号切号续命助手",
             font=("Microsoft YaHei UI", 14, "bold"),
-        ).pack(anchor=tk.W)
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            title_row,
+            text="检查更新 / 一键升级",
+            command=self._on_check_update,
+        ).pack(side=tk.RIGHT)
         ttk.Label(
             header,
             text="A 号没额度 → 切到 B 号 → 退出客户端 → 点下面一键合并，接着干 A 号的活（纯本地 · 自动备份 · 随时回滚）",
@@ -121,7 +133,19 @@ class SessionBridgeApp(tk.Tk):
             command=self._on_trae_handoff,
         ).pack(side=tk.LEFT)
 
-        # Tab 4: 备份与回滚
+        # Tab 4: CreditDaddy 账号扫描
+        tab_cd = ttk.Frame(notebook, padding=12)
+        notebook.add(tab_cd, text="  CreditDaddy 账号扫描  ")
+        self._build_dir_row(tab_cd, "CreditDaddy 目录（留空自动探测）：", self.cd_dir_var)
+        btn_cd_row = ttk.Frame(tab_cd)
+        btn_cd_row.pack(fill=tk.X, pady=(10, 0))
+        ttk.Button(
+            btn_cd_row,
+            text="扫描本地已保存账号（只读脱敏）",
+            command=self._on_scan_creditdaddy,
+        ).pack(side=tk.LEFT)
+
+        # Tab 5: 备份与回滚
         tab_rb = ttk.Frame(notebook, padding=12)
         notebook.add(tab_rb, text="  安全备份与回滚  ")
         ttk.Label(
@@ -279,6 +303,61 @@ class SessionBridgeApp(tk.Tk):
                 messagebox.showerror("回滚失败", str(exc), parent=win)
 
         ttk.Button(win, text="立即回滚选中备份", command=_do_restore).pack(pady=10)
+
+    def _on_scan_creditdaddy(self) -> None:
+        custom = self.cd_dir_var.get().strip() or None
+
+        def _task() -> int:
+            res = scan_creditdaddy(custom)
+            print(res.message)
+            if res.accounts:
+                print("\n已扫描到的账号列表（已脱敏，不含任何 Token）：")
+                for idx, acc in enumerate(res.accounts, 1):
+                    print(f"  {idx}. [{acc.provider}] {acc.label}  (UID: {acc.account_id})")
+            return 0
+
+        self._run_bg("扫描 CreditDaddy 本地账号", _task)
+
+    def _on_check_update(self) -> None:
+        def _worker() -> None:
+            self._append_log("\n>>> 正在检查 GitHub 最新版本...\n")
+            try:
+                info = check_for_updates()
+            except Exception as exc:
+                self._append_log(f"[更新检查失败] {exc}\n")
+                self.after(0, lambda: messagebox.showerror("检查更新失败", f"无法连接 GitHub：\n{exc}"))
+                return
+
+            if not info.has_update:
+                self._append_log(f"[已是最新] 当前版本 v{info.current_version}（最新 v{info.latest_version}）\n")
+                self.after(0, lambda: messagebox.showinfo("检查更新", f"当前已是最新版本 v{info.current_version}！"))
+                return
+
+            self._append_log(f"[发现新版本] v{info.current_version} -> v{info.latest_version}\n")
+
+            def _ask_and_upgrade() -> None:
+                msg = f"发现新版本 v{info.latest_version}（当前 v{info.current_version}）！\n是否立即下载并自动更新重启？"
+                if not messagebox.askyesno("发现新版本", msg):
+                    return
+                if not getattr(sys, "frozen", False) or not info.exe_download_url:
+                    webbrowser.open(info.release_url)
+                    return
+
+                def _do_download() -> None:
+                    self._append_log(f">>> 正在下载新版 SessionBridge.exe ({info.latest_version})...\n")
+                    try:
+                        download_and_apply_windows_update(info.exe_download_url)
+                        self._append_log("[下载完成] 正在退出并自动替换重启...\n")
+                        self.after(300, self.destroy)
+                    except Exception as exc:
+                        self._append_log(f"[升级失败] {exc}\n")
+                        self.after(0, lambda: messagebox.showerror("升级失败", str(exc)))
+
+                threading.Thread(target=_do_download, daemon=True).start()
+
+            self.after(0, _ask_and_upgrade)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
 
 def launch_gui() -> int:

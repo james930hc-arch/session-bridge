@@ -9,9 +9,11 @@ import unittest
 from pathlib import Path
 
 from session_bridge.cli import main
+from session_bridge.creditdaddy import scan_creditdaddy
 from session_bridge.loomy import merge_loomy_accounts, scan_loomy
 from session_bridge.safety import create_backup, list_backups, restore_backup
 from session_bridge.trae import install_project_handoff_rules, merge_trae_memories
+from session_bridge.updater import parse_version
 from session_bridge.workbuddy import (
     export_latest_jsonl_to_handoff,
     merge_workbuddy_accounts,
@@ -217,6 +219,37 @@ class TestSessionBridge(unittest.TestCase):
                 "--dry-run",
             ])
             self.assertEqual(rc, 0)
+
+    def test_creditdaddy_scanner_and_version_compare(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # 1. 明文 accounts.json
+            cd_dir = tmp_path / "CreditDaddy"
+            cd_dir.mkdir()
+            (cd_dir / "accounts.json").write_text(
+                json.dumps({
+                    "workbuddy": [{"user_id": "wb_1", "note": "主力号"}],
+                    "trae": [{"uid": "tr_1", "email": "a@example.com"}],
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            res = scan_creditdaddy(str(cd_dir))
+            self.assertFalse(res.encrypted)
+            self.assertEqual(len(res.accounts), 2)
+
+            # 2. 静态加密 accounts.json 检测
+            enc_dir = tmp_path / "CreditDaddyEnc"
+            enc_dir.mkdir()
+            (enc_dir / "accounts.json").write_text(
+                json.dumps({"iv": "abc", "ciphertext": "xyz"}),
+                encoding="utf-8",
+            )
+            res_enc = scan_creditdaddy(str(enc_dir))
+            self.assertTrue(res_enc.encrypted)
+
+        # 3. 版本比较
+        self.assertTrue(parse_version("v1.2.0") > parse_version("1.1.0"))
+        self.assertFalse(parse_version("1.2.0") > parse_version("v1.2.0"))
 
 
 if __name__ == "__main__":
